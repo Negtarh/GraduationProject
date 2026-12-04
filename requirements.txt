@@ -1,0 +1,10 @@
+streamlit
+streamlit-option-menu
+pandas
+numpy
+catboost
+shap
+scikit-learn
+matplotlib
+seaborn
+plotly
