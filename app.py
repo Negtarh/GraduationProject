@@ -540,13 +540,19 @@ elif page == "Dự đoán khách hàng":
         metric_card("Mức độ rủi ro", "—", "Chưa xác định")
 
 
+
 # =====================================================
 # 9. TRANG PHÂN TÍCH DỮ LIỆU
 # =====================================================
 
 elif page == "Phân tích dữ liệu":
 
-    st.subheader("Khám phá dữ liệu")
+    st.subheader("Khám phá và trực quan hóa dữ liệu")
+
+    st.caption(
+        "Phân tích đặc điểm khách hàng, phân phối thuộc tính "
+        "và mối quan hệ giữa các thuộc tính với tình trạng rời bỏ."
+    )
 
     df = st.session_state.data
 
@@ -556,6 +562,10 @@ elif page == "Phân tích dữ liệu":
 
     else:
 
+        # -------------------------------------------------
+        # CHUẨN BỊ DỮ LIỆU
+        # -------------------------------------------------
+
         numeric_cols = df.select_dtypes(
             include=np.number
         ).columns.tolist()
@@ -564,29 +574,78 @@ elif page == "Phân tích dữ liệu":
             exclude=np.number
         ).columns.tolist()
 
-        chart_type = st.selectbox(
-            "Chọn loại biểu đồ",
-            [
-                "Phân bố thuộc tính số",
-                "Tần suất thuộc tính phân loại",
-                "Biểu đồ phân tán",
-                "Ma trận tương quan"
-            ]
-        )
+        # Tự động nhận diện cột Churn
+        churn_candidates = [
+            col for col in df.columns
+            if col.lower() == "churn"
+        ]
 
-        if chart_type == "Phân bố thuộc tính số":
+        st.markdown("### Cấu hình phân tích")
 
-            if numeric_cols:
+        if churn_candidates:
 
-                col = st.selectbox(
-                    "Thuộc tính",
-                    numeric_cols
-                )
+            default_target = churn_candidates[0]
 
-                fig = px.histogram(
-                    df,
-                    x=col,
-                    marginal="box"
+            target_col = st.selectbox(
+                "Thuộc tính mục tiêu (Target)",
+                df.columns.tolist(),
+                index=df.columns.tolist().index(default_target),
+                key="eda_target"
+            )
+
+        else:
+
+            target_col = st.selectbox(
+                "Chọn thuộc tính mục tiêu (Target)",
+                ["Không sử dụng"] + df.columns.tolist(),
+                key="eda_target"
+            )
+
+            if target_col == "Không sử dụng":
+                target_col = None
+
+        if target_col is not None:
+
+            st.info(
+                f"Đang sử dụng **{target_col}** "
+                "làm thuộc tính mục tiêu."
+            )
+
+        st.divider()
+
+        # -------------------------------------------------
+        # SECTION 1: PHÂN TÍCH BIẾN MỤC TIÊU
+        # -------------------------------------------------
+
+        st.header("01. Phân tích biến mục tiêu")
+
+        if target_col is not None:
+
+            target_data = df[target_col].fillna("Missing").astype(str)
+
+            target_counts = (
+                target_data.value_counts()
+                .rename_axis(target_col)
+                .reset_index(name="Số lượng")
+            )
+
+            target_counts["Tỷ lệ (%)"] = (
+                target_counts["Số lượng"]
+                / len(df) * 100
+            ).round(2)
+
+            c1, c2 = st.columns(2)
+
+            with c1:
+
+                st.markdown("#### Phân bố khách hàng")
+
+                fig = px.pie(
+                    target_counts,
+                    names=target_col,
+                    values="Số lượng",
+                    hole=0.5,
+                    title="Tỷ lệ các nhóm khách hàng"
                 )
 
                 st.plotly_chart(
@@ -594,36 +653,345 @@ elif page == "Phân tích dữ liệu":
                     use_container_width=True
                 )
 
-            else:
-                st.warning("Không có thuộc tính số.")
+            with c2:
 
-        elif chart_type == "Tần suất thuộc tính phân loại":
+                st.markdown("#### Số lượng khách hàng")
+
+                fig = px.bar(
+                    target_counts,
+                    x=target_col,
+                    y="Số lượng",
+                    text="Số lượng",
+                    color=target_col,
+                    title="Số lượng theo nhóm"
+                )
+
+                fig.update_traces(
+                    textposition="outside"
+                )
+
+                st.plotly_chart(
+                    fig,
+                    use_container_width=True
+                )
+
+            st.dataframe(
+                target_counts,
+                use_container_width=True,
+                hide_index=True
+            )
+
+        else:
+
+            st.info("Chưa chọn thuộc tính mục tiêu.")
+
+        st.divider()
+
+        # -------------------------------------------------
+        # SECTION 2: PHÂN PHỐI THUỘC TÍNH SỐ
+        # -------------------------------------------------
+
+        st.header("02. Phân tích phân phối thuộc tính số")
+
+        if numeric_cols:
+
+            # HISTOGRAM
+
+            st.markdown("#### 2.1 Histogram - Biểu đồ phân phối")
+
+            col1, col2 = st.columns([2, 1])
+
+            with col1:
+
+                hist_col = st.selectbox(
+                    "Chọn thuộc tính",
+                    numeric_cols,
+                    key="hist_col"
+                )
+
+            with col2:
+
+                hist_bins = st.slider(
+                    "Số khoảng chia (Bins)",
+                    min_value=5,
+                    max_value=100,
+                    value=30,
+                    key="hist_bins"
+                )
+
+            hist_color = None
+
+            if target_col is not None:
+
+                hist_color = st.checkbox(
+                    "Phân biệt theo Churn",
+                    value=True,
+                    key="hist_color"
+                )
+
+            fig = px.histogram(
+                df,
+                x=hist_col,
+                color=target_col if hist_color else None,
+                nbins=hist_bins,
+                marginal="rug",
+                opacity=0.7,
+                barmode="overlay",
+                title=f"Phân phối của {hist_col}"
+            )
+
+            st.plotly_chart(
+                fig,
+                use_container_width=True
+            )
+
+            st.divider()
+
+            # BOXPLOT
+
+            st.markdown("#### 2.2 Boxplot - Biểu đồ hộp")
+
+            box_col = st.selectbox(
+                "Chọn thuộc tính số",
+                numeric_cols,
+                key="box_col"
+            )
+
+            box_group = st.checkbox(
+                "So sánh theo Churn",
+                value=target_col is not None,
+                key="box_group"
+            )
+
+            fig = px.box(
+                df,
+                x=target_col if box_group and target_col else None,
+                y=box_col,
+                color=target_col if box_group and target_col else None,
+                points="outliers",
+                title=f"Boxplot - {box_col}"
+            )
+
+            st.plotly_chart(
+                fig,
+                use_container_width=True
+            )
+
+            st.caption(
+                "Boxplot thể hiện trung vị, các tứ phân vị, "
+                "độ phân tán và những giá trị ngoại lệ."
+            )
+
+            st.divider()
+
+            # VIOLIN PLOT
+
+            st.markdown("#### 2.3 Violin Plot - Biểu đồ violin")
+
+            violin_col = st.selectbox(
+                "Chọn thuộc tính số",
+                numeric_cols,
+                key="violin_col"
+            )
+
+            violin_group = st.checkbox(
+                "So sánh theo Churn",
+                value=target_col is not None,
+                key="violin_group"
+            )
+
+            fig = px.violin(
+                df,
+                x=target_col if violin_group and target_col else None,
+                y=violin_col,
+                color=target_col if violin_group and target_col else None,
+                box=True,
+                points="outliers",
+                title=f"Violin Plot - {violin_col}"
+            )
+
+            st.plotly_chart(
+                fig,
+                use_container_width=True
+            )
+
+            st.caption(
+                "Violin Plot thể hiện hình dạng phân phối "
+                "và mật độ xác suất của thuộc tính."
+            )
+
+        else:
+
+            st.warning("Không tìm thấy thuộc tính dạng số.")
+
+        st.divider()
+
+        # -------------------------------------------------
+        # SECTION 3: PHÂN TÍCH THUỘC TÍNH THEO CHURN
+        # -------------------------------------------------
+
+        st.header("03. Phân tích thuộc tính theo Churn")
+
+        if target_col is not None:
+
+            # BAR CHART
+
+            st.markdown(
+                "#### 3.1 Biểu đồ cột - Thuộc tính phân loại theo Churn"
+            )
 
             if categorical_cols:
 
-                col = st.selectbox(
-                    "Thuộc tính",
-                    categorical_cols
-                )
-
-                counts = (
-                    df[col]
-                    .fillna("Missing")
-                    .astype(str)
-                    .value_counts()
-                    .reset_index()
-                )
-
-                counts.columns = [
-                    col,
-                    "Số lượng"
+                available_cat = [
+                    col for col in categorical_cols
+                    if col != target_col
                 ]
 
-                fig = px.bar(
-                    counts.head(20),
-                    x=col,
-                    y="Số lượng"
+                if available_cat:
+
+                    cat_col = st.selectbox(
+                        "Chọn thuộc tính phân loại",
+                        available_cat,
+                        key="cat_churn_col"
+                    )
+
+                    bar_mode = st.selectbox(
+                        "Kiểu biểu đồ",
+                        [
+                            "Grouped - Cột nhóm",
+                            "Stacked - Cột chồng",
+                            "100% Stacked - Tỷ lệ phần trăm"
+                        ],
+                        key="bar_mode"
+                    )
+
+                    # Tổng hợp số lượng
+                    plot_data = df.copy()
+
+                    plot_data[cat_col] = (
+                        plot_data[cat_col]
+                        .fillna("Missing")
+                        .astype(str)
+                    )
+
+                    plot_data[target_col] = (
+                        plot_data[target_col]
+                        .fillna("Missing")
+                        .astype(str)
+                    )
+
+                    counts = (
+                        plot_data
+                        .groupby(
+                            [cat_col, target_col],
+                            observed=False
+                        )
+                        .size()
+                        .reset_index(name="Số lượng")
+                    )
+
+                    if bar_mode == "Grouped - Cột nhóm":
+
+                        fig = px.bar(
+                            counts,
+                            x=cat_col,
+                            y="Số lượng",
+                            color=target_col,
+                            barmode="group",
+                            title=f"{cat_col} theo {target_col}"
+                        )
+
+                    elif bar_mode == "Stacked - Cột chồng":
+
+                        fig = px.bar(
+                            counts,
+                            x=cat_col,
+                            y="Số lượng",
+                            color=target_col,
+                            barmode="stack",
+                            title=f"{cat_col} theo {target_col}"
+                        )
+
+                    else:
+
+                        fig = px.bar(
+                            counts,
+                            x=cat_col,
+                            y="Số lượng",
+                            color=target_col,
+                            barmode="stack",
+                            barnorm="percent",
+                            title=f"Tỷ lệ {target_col} theo {cat_col}"
+                        )
+
+                        fig.update_layout(
+                            yaxis_title="Tỷ lệ (%)"
+                        )
+
+                    st.plotly_chart(
+                        fig,
+                        use_container_width=True
+                    )
+
+                else:
+
+                    st.warning(
+                        "Không có thuộc tính phân loại phù hợp."
+                    )
+
+            else:
+
+                st.warning(
+                    "Không tìm thấy thuộc tính phân loại."
                 )
+
+            st.divider()
+
+            # NUMERIC BY CHURN
+
+            st.markdown(
+                "#### 3.2 So sánh thuộc tính số giữa các nhóm Churn"
+            )
+
+            if numeric_cols:
+
+                numeric_churn_col = st.selectbox(
+                    "Chọn thuộc tính số",
+                    numeric_cols,
+                    key="numeric_churn_col"
+                )
+
+                compare_type = st.selectbox(
+                    "Loại biểu đồ so sánh",
+                    [
+                        "Boxplot",
+                        "Violin Plot"
+                    ],
+                    key="compare_type"
+                )
+
+                if compare_type == "Boxplot":
+
+                    fig = px.box(
+                        df,
+                        x=target_col,
+                        y=numeric_churn_col,
+                        color=target_col,
+                        points="outliers",
+                        title=f"{numeric_churn_col} theo {target_col}"
+                    )
+
+                else:
+
+                    fig = px.violin(
+                        df,
+                        x=target_col,
+                        y=numeric_churn_col,
+                        color=target_col,
+                        box=True,
+                        points="outliers",
+                        title=f"{numeric_churn_col} theo {target_col}"
+                    )
 
                 st.plotly_chart(
                     fig,
@@ -631,57 +999,152 @@ elif page == "Phân tích dữ liệu":
                 )
 
             else:
-                st.warning("Không có thuộc tính phân loại.")
 
-        elif chart_type == "Biểu đồ phân tán":
+                st.warning("Không có thuộc tính số.")
 
-            if len(numeric_cols) >= 2:
+        else:
 
-                x = st.selectbox(
+            st.info(
+                "Hãy chọn thuộc tính mục tiêu ở đầu trang "
+                "để sử dụng chức năng phân tích theo Churn."
+            )
+
+        st.divider()
+
+        # -------------------------------------------------
+        # SECTION 4: PHÂN TÍCH TƯƠNG QUAN
+        # -------------------------------------------------
+
+        st.header("04. Phân tích mối tương quan")
+
+        if len(numeric_cols) >= 2:
+
+            # SCATTER
+
+            st.markdown("#### 4.1 Scatter Plot - Biểu đồ phân tán")
+
+            c1, c2 = st.columns(2)
+
+            with c1:
+
+                scatter_x = st.selectbox(
                     "Trục X",
                     numeric_cols,
-                    index=0
+                    index=0,
+                    key="scatter_x"
                 )
 
-                y = st.selectbox(
+            with c2:
+
+                scatter_y = st.selectbox(
                     "Trục Y",
                     numeric_cols,
-                    index=1
+                    index=1,
+                    key="scatter_y"
                 )
 
-                fig = px.scatter(
-                    df,
-                    x=x,
-                    y=y
-                )
+            fig = px.scatter(
+                df,
+                x=scatter_x,
+                y=scatter_y,
+                color=target_col if target_col else None,
+                opacity=0.7,
+                title=f"{scatter_y} theo {scatter_x}"
+            )
 
-                st.plotly_chart(
-                    fig,
+            st.plotly_chart(
+                fig,
+                use_container_width=True
+            )
+
+            st.divider()
+
+            # CORRELATION HEATMAP
+
+            st.markdown(
+                "#### 4.2 Correlation Heatmap - Ma trận tương quan"
+            )
+
+            corr = df[numeric_cols].corr()
+
+            fig = px.imshow(
+                corr,
+                text_auto=".2f",
+                aspect="auto",
+                color_continuous_scale="RdBu_r",
+                zmin=-1,
+                zmax=1,
+                title="Ma trận tương quan Pearson"
+            )
+
+            st.plotly_chart(
+                fig,
+                use_container_width=True
+            )
+
+        else:
+
+            st.warning(
+                "Cần ít nhất hai thuộc tính số để phân tích tương quan."
+            )
+
+        st.divider()
+
+        # -------------------------------------------------
+        # SECTION 5: THỐNG KÊ MÔ TẢ
+        # -------------------------------------------------
+
+        st.header("05. Thống kê mô tả")
+
+        tab1, tab2 = st.tabs([
+            "Thuộc tính số",
+            "Thuộc tính phân loại"
+        ])
+
+        with tab1:
+
+            if numeric_cols:
+
+                st.dataframe(
+                    df[numeric_cols].describe().T,
                     use_container_width=True
                 )
 
             else:
-                st.warning("Cần ít nhất hai thuộc tính số.")
 
-        elif chart_type == "Ma trận tương quan":
+                st.info("Không có thuộc tính số.")
 
-            if len(numeric_cols) >= 2:
+        with tab2:
 
-                corr = df[numeric_cols].corr()
+            if categorical_cols:
 
-                fig = px.imshow(
-                    corr,
-                    text_auto=".2f",
-                    aspect="auto"
-                )
+                cat_stats = pd.DataFrame({
+                    "Thuộc tính": categorical_cols,
+                    "Số giá trị khác nhau": [
+                        df[col].nunique()
+                        for col in categorical_cols
+                    ],
+                    "Giá trị phổ biến nhất": [
+                        df[col].mode().iloc[0]
+                        if not df[col].mode().empty
+                        else None
+                        for col in categorical_cols
+                    ],
+                    "Số giá trị thiếu": [
+                        df[col].isnull().sum()
+                        for col in categorical_cols
+                    ]
+                })
 
-                st.plotly_chart(
-                    fig,
-                    use_container_width=True
+                st.dataframe(
+                    cat_stats,
+                    use_container_width=True,
+                    hide_index=True
                 )
 
             else:
-                st.warning("Không đủ thuộc tính số để tính tương quan.")
+
+                st.info("Không có thuộc tính phân loại.")
 
 
 # =====================================================
