@@ -3,6 +3,7 @@ import streamlit as st
 import pandas as pd
 import numpy as np
 import plotly.express as px
+from utils.data_loader import load_default_data, load_uploaded_data
 
 # =====================================================
 # 1. CẤU HÌNH TRANG
@@ -130,8 +131,10 @@ if "page" not in st.session_state:
     st.session_state.page = "Dữ liệu"
 
 if "data" not in st.session_state:
-    st.session_state.data = None
+    st.session_state.data = load_default_data()
 
+if "data_source" not in st.session_state:
+    st.session_state.data_source = "Dữ liệu mặc định"
 
 # =====================================================
 # 5. SIDEBAR - MENU ĐIỀU HƯỚNG
@@ -201,28 +204,53 @@ st.divider()
 # 7. TRANG DỮ LIỆU
 # =====================================================
 
+
+# =====================================================
+# 7. TRANG DỮ LIỆU
+# =====================================================
+
 if page == "Dữ liệu":
 
-    st.subheader("Quản lý dữ liệu khách hàng")
+    st.subheader("Nguồn dữ liệu")
 
-    uploaded_file = st.file_uploader(
-        "Tải lên bộ dữ liệu CSV",
-        type=["csv"],
-        help="Chọn tệp CSV chứa thông tin khách hàng."
+    data_option = st.radio(
+        "Chọn nguồn dữ liệu:",
+        ["Dữ liệu mặc định", "Tải lên tệp CSV"],
+        horizontal=True
     )
 
-    if uploaded_file is not None:
+    if data_option == "Dữ liệu mặc định":
+        default_df = load_default_data()
 
-        df = load_data(uploaded_file)
+        if default_df is not None:
+            st.session_state.data = default_df
+            st.session_state.data_source = "Dữ liệu mặc định"
+            st.success("Đã tải dữ liệu Telco Customer Churn.")
+        else:
+            st.error("Không tìm thấy file dữ liệu mặc định.")
 
-        if df is not None:
-            st.session_state.data = df
-            st.success("Tải dữ liệu thành công!")
+    else:
+        uploaded_file = st.file_uploader(
+            "Chọn tệp dữ liệu CSV",
+            type=["csv"]
+        )
 
+        if uploaded_file is not None:
+            try:
+                uploaded_df = load_uploaded_data(uploaded_file)
+                st.session_state.data = uploaded_df
+                st.session_state.data_source = uploaded_file.name
+                st.success("Tải dữ liệu thành công.")
+            except Exception as e:
+                st.error(f"Không thể đọc tệp dữ liệu: {e}")
+
+    # Lấy dữ liệu hiện tại
     df = st.session_state.data
 
     if df is not None:
-
+        st.caption(
+            f"Nguồn dữ liệu hiện tại: {st.session_state.data_source}"
+        )
         # Thống kê tổng quan
 
         st.subheader("Tổng quan dữ liệu")
