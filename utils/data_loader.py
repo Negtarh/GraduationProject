@@ -3,7 +3,7 @@ import streamlit as st
 from pathlib import Path
 
 # Đường dẫn đến dữ liệu mặc định
-DATA_PATH = Path(__file__).resolve().parent.parent / "data" / "WA_Fn-UseC_-Telco-Customer-Churn.csv"
+DATA_PATH = Path(__file__).resolve().parent.parent / "data" / "Churn_cleaned_catboost.csv"
 
 
 @st.cache_data
